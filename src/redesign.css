@@ -14,3 +14,4 @@ main{margin-left:264px;width:calc(100% - 264px)}header{min-height:72px;height:au
 @media(max-width:440px){aside nav{grid-template-columns:repeat(2,minmax(0,1fr))}.header-actions .connection-shortcut{font-size:0;gap:0;padding:5px}.header-actions .connection-shortcut .menu-artwork{width:22px!important;height:22px;min-width:22px}.info-card-body{flex-wrap:wrap}.info-card-foot{flex-wrap:wrap}.dashboard-art{min-height:270px}}
 @media(prefers-reduced-motion:reduce){button,.card-world-art{transition:none}.server-card:hover .card-world-art{transform:none}}
 .server-status-band.is-stopping{background:#a96a16;color:#fff}.offline-warning{margin:18px 0;padding:16px;border:1px solid #bc892d;border-radius:8px;background:color-mix(in srgb,#bc892d 12%,transparent)}
+.selected-server-status.is-stopping,.status.stopping{color:#ffd27a}[data-theme=light] .selected-server-status.is-stopping,[data-theme=light] .status.stopping{color:#85500b}.is-stopping .status-symbol{color:#a96a16}
