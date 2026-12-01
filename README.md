@@ -1,7 +1,13 @@
-# MineHost 1.1.0
+# MineHost 1.1.1
 
 > **Language / Язык:** [Русская версия](README.ru.md) · **English**
-## New in 1.1: a clearer server workspace
+## New in 1.1.1
+
+Dashboard log traffic no longer rerenders the entire workspace. Graceful stop uses a background task without holding shared state while writing to Java; Paper/Purpur use a piped console adapter. The dashboard shows **Stopping — saving world** until the process exits, with polling as a fallback for missed events.
+
+To allow players without account verification: stop the server, open **Server settings**, turn off **Minecraft account authentication (online-mode)**, acknowledge the impersonation warning, save, then start the server. Authentication stays enabled by default. Offline mode permits name/admin impersonation; a whitelist alone is not protection. Changing modes can change player UUIDs, inventories and permissions. Back up first. Full restores keep the current profile authentication choice. [Paper account authentication](https://docs.papermc.io/paper/reference/server-properties/#online-mode).
+
+## Server workspace
 
 A prominent process status bar, a large start/stop button, connection/software/version cards, improved dark/light layouts and original generated artwork in the sidebar. The dashboard reads your configured connection address and distinguishes an unavailable tunnel from a local address; it does not claim that a running Java process is a ready Minecraft server. No ads or remote image dependencies. [Artwork and prompts](docs/ARTWORK.md).
 
@@ -9,7 +15,7 @@ A manager for local Minecraft Java servers on Windows 11 x64. Servers, worlds, a
 
 ## Installation
 
-Download `MineHost_1.1.0_x64-setup.exe` from [GitHub Releases](https://github.com/Frish07/MineHost/releases/tag/v1.1.0) and compare its SHA-256 checksum with `SHA256SUMS.txt` from the same release. If Windows blocks the download, check that the installer came from the official release and verify its checksum. Do not bypass warnings for files from untrusted sources. The installer does not require administrator privileges for a per-user installation. If Windows asks for a password, verify the installer path and publisher before continuing.
+Download `MineHost_1.1.1_x64-setup.exe` from [GitHub Releases](https://github.com/Frish07/MineHost/releases/tag/v1.1.1) and compare its SHA-256 checksum with `SHA256SUMS.txt` from the same release. If Windows blocks the download, check that the installer came from the official release and verify its checksum. Do not bypass warnings for files from untrusted sources. The installer does not require administrator privileges for a per-user installation. If Windows asks for a password, verify the installer path and publisher before continuing.
 
 **You do not need to install Rust, Cargo, Node.js, npm, the Tauri CLI, Visual Studio, or a JDK to use MineHost. MineHost does not install these tools.** A Java runtime is required to run Minecraft servers. MineHost can download a compatible Temurin JRE and verify it using the published SHA-256 checksum. You may also set `PATH` or `JAVA_HOME` to use an existing Java installation.
 

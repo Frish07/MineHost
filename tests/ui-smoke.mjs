@@ -8,17 +8,24 @@ try{
  for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:4173')).ok)break;}catch{}await new Promise(r=>setTimeout(r,500));}
  await mkdir('ui-results',{recursive:true});browser=await chromium.launch();const page=await browser.newPage({viewport:{width:1440,height:1000}});const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
  await page.addInitScript(()=>{
-  const server=(id,name,software,port)=>({id,name,software,port,version:'1.21.11',ramMb:2048,eula:true,installed:true,javaMajor:21,running:false,busy:false});
+  const server=(id,name,software,port)=>({id,name,software,port,version:'1.21.11',ramMb:2048,eula:true,installed:true,javaMajor:21,running:false,stopping:false,busy:false});
   let servers=[server('paper','Paper QA','paper',25565),server('fabric','Fabric QA','fabric',25566),server('vanilla','Vanilla QA','vanilla',25567)];let running=false;let networkMode='lan';let endpointUnavailable=false;const worlds=[];const calls=[];window.__qa={calls,setNetwork:(mode,unavailable=false)=>{networkMode=mode;endpointUnavailable=unavailable;}};let callback=1;
-  window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
-  window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},transformCallback:()=>callback++,unregisterCallback:()=>{},invoke:async(command,args={})=>{
+  const handlers=new Map(),listeners=new Map();const logLines=[];
+  let properties={onlineMode:true,port:25565,maxPlayers:20,difficulty:'easy',pvp:true,whitelist:false,viewDistance:10,simulationDistance:10,motd:'QA',gameMode:'survival',spawnProtection:16,allowFlight:false,forceGameMode:false};
+  Object.assign(window.__qa,{emit:(event,payload)=>{if(event==='server-log'){logLines.push(payload.line);if(logLines.length>2000)logLines.shift();}for(const [id,l] of listeners)if(l.event===event)handlers.get(l.handler)?.({event,id,payload});},listenerCount:event=>[...listeners.values()].filter(l=>l.event===event).length});
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:(_event,id)=>{listeners.delete(id);}};
+  window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},transformCallback:fn=>{const id=callback++;handlers.set(id,fn);return id;},unregisterCallback:id=>handlers.delete(id),invoke:async(command,args={})=>{
    calls.push({command,args});
    if(command==='list_servers')return structuredClone(servers);
-   if(command==='server_logs')return [];
+   if(command==='server_logs')return [...logLines];
+   if(command==='properties_snapshot')return {settings:structuredClone(properties),revision:'qa',raw:`server-port=25565\nonline-mode=${properties.onlineMode}\n`,profilePort:25565,warning:null};
+   if(command==='properties_save_form'){if(!args.settings.onlineMode&&properties.onlineMode&&!args.offlineConsent)throw Error('Missing offline consent');properties=structuredClone(args.settings);return;}
    if(command==='network_settings')return {mode:networkMode,lanIpv4:'',host:'friends.example.org',publicPort:25572,tunnelId:'tunnel',domain:'',srvTarget:'',wanIpv4:''};
    if(command==='connection_endpoint'){if(endpointUnavailable)throw new Error('Configured playit tunnel is offline');return {host:'friends.example.org',port:25572};}
-   if(command==='start_server'||command==='stop_server'){const target=servers.find(s=>s.id===args.id);target.running=command==='start_server';return;}
-   if(command.includes('listen'))return callback++;
+   if(command==='start_server'){servers.find(s=>s.id===args.id).running=true;return;}
+   if(command==='stop_server'){const target=servers.find(s=>s.id===args.id);target.stopping=true;setTimeout(()=>{target.stopping=false;target.running=false;},1200);return;}
+   if(command==='plugin:event|unlisten'){listeners.delete(args.eventId);return;}
+   if(command==='plugin:event|listen'){const id=callback++;listeners.set(id,args);return id;}
    if(command==='list_addons')return [{fileName:'sample.jar',enabled:true,size:1234,provider:null,projectId:null,versionId:null,versionNumber:'1.0'}];
    if(command==='addon_details')return {fileName:'sample.jar',descriptor:'plugin.yml',content:'name: Sample\nversion: 1.0\nmain: sample.Main'};
    if(command==='plugin:dialog|open'){if(args.options.directory)return 'C:\\Worlds\\folder_world';if(args.options.multiple)return ['C:\\Downloads\\sample.jar'];return 'C:\\Worlds\\zip_world.zip';}
@@ -37,7 +44,18 @@ try{
  await page.getByRole('button',{name:'Paper QA',exact:true}).click();await expect(nav.getByRole('button',{name:'Плагины',exact:true})).toBeVisible();await expect(nav.getByRole('button',{name:'Моды',exact:true})).toHaveCount(0);await expect(page.locator('h1')).toHaveText('Paper QA');await expect(page.getByTestId('dashboard-address')).toHaveText('127.0.0.1:25565');
  const assets=await page.evaluate(async()=>{const nodes=[document.querySelector('.menu-artwork'),document.querySelector('.dashboard-art')];return Promise.all(nodes.map(async node=>{const url=getComputedStyle(node).backgroundImage.match(/url\(["']?([^"')]+)["']?\)/)[1];const image=new Image();image.src=url;await image.decode();return {width:image.naturalWidth,height:image.naturalHeight};}));});for(const asset of assets){expect(asset.width).toBeGreaterThan(500);expect(asset.height).toBeGreaterThan(500);}
  await page.screenshot({path:'ui-results/02-server.png',fullPage:true});
- await page.locator('.launch-button').click();await expect(page.locator('.server-status-band')).toHaveClass(/is-running/);await page.screenshot({path:'ui-results/09-server-running.png',fullPage:true});await page.locator('.launch-button').click();await expect(page.locator('.server-status-band')).toHaveClass(/is-stopped/);
+ expect(await page.evaluate(()=>window.__qa.listenerCount('server-log'))).toBe(0);
+ await page.evaluate(()=>{window.__dashboardMutations=0;new MutationObserver(records=>window.__dashboardMutations+=records.length).observe(document.querySelector('.server-dashboard'),{subtree:true,childList:true,characterData:true,attributes:true});for(let i=0;i<20000;i++)window.__qa.emit('server-log',{id:'paper',line:`dashboard storm ${i}`});});
+ await expect(page.locator('.launch-button')).toBeEnabled();expect(await page.evaluate(()=>window.__dashboardMutations)).toBe(0);
+ await page.locator('.launch-button').click();await expect(page.locator('.server-status-band')).toHaveClass(/is-running/);await page.screenshot({path:'ui-results/09-server-running.png',fullPage:true});await page.locator('.launch-button').click();await expect(page.locator('.server-status-band')).toHaveClass(/is-stopping/);await expect(page.locator('.launch-button')).toBeDisabled();await page.screenshot({path:'ui-results/13-server-stopping.png',fullPage:true});await expect(page.locator('.server-status-band')).toHaveClass(/is-stopped/,{timeout:10000});
+ // The fixture intentionally emits no servers-changed event after the delayed child exit.
+ await nav.getByRole('button',{name:'Консоль',exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.__qa.listenerCount('server-log'))).toBe(1);
+ await expect(page.locator('.logs')).toContainText('dashboard storm 19999');
+ await page.evaluate(()=>{for(let i=0;i<12000;i++)window.__qa.emit('server-log',{id:'paper',line:`console storm ${i}`});});
+ await expect(page.locator('.logs')).toContainText('console storm 11999');expect(await page.locator('.logs').evaluate(node=>node.textContent.split('\n').length)).toBe(2000);
+ await nav.getByRole('button',{name:'Обзор сервера',exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.__qa.listenerCount('server-log'))).toBe(0);
+ await nav.getByRole('button',{name:'Настройки сервера',exact:true}).click();const account=page.getByRole('checkbox',{name:/online-mode/});await expect(account).toBeChecked();await account.uncheck();const saveProperties=page.getByRole('button',{name:'Сохранить с резервной копией'});await expect(saveProperties).toBeDisabled();await page.getByRole('checkbox',{name:'Разрешаю отключить проверку аккаунтов и понимаю риск подмены имени.'}).check();await saveProperties.click();await expect(account).not.toBeChecked();expect(await page.evaluate(()=>window.__qa.calls.findLast(c=>c.command==='properties_save_form').args.offlineConsent)).toBe(true);await page.screenshot({path:'ui-results/14-offline-mode.png',fullPage:true});
+ await account.check();await saveProperties.click();await expect(account).toBeChecked();await nav.getByRole('button',{name:'Обзор сервера',exact:true}).click();
  await page.evaluate(()=>{window.__qa.setNetwork('playit');document.dispatchEvent(new Event('visibilitychange'));});await expect(page.getByTestId('dashboard-address')).toHaveText('friends.example.org:25572');await page.context().grantPermissions(['clipboard-read','clipboard-write']);await page.locator('.copy-address-button').click();expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe('friends.example.org:25572');
  await page.evaluate(()=>{window.__qa.setNetwork('playit',true);document.dispatchEvent(new Event('visibilitychange'));});await expect(page.getByTestId('dashboard-address')).toHaveText('Адрес пока недоступен');await expect(page.locator('.copy-address-button')).toBeDisabled();await page.screenshot({path:'ui-results/10-unavailable-connection.png',fullPage:true});await page.evaluate(()=>{window.__qa.setNetwork('lan');document.dispatchEvent(new Event('visibilitychange'));});await expect(page.getByTestId('dashboard-address')).toHaveText('127.0.0.1:25565');
  await nav.getByRole('button',{name:'Плагины',exact:true}).click();await page.locator('.addons-panel input[type=checkbox]').check();await page.getByRole('button',{name:'Загрузить плагины с компьютера'}).click();await expect.poll(()=>page.evaluate(()=>window.__qa.calls.filter(c=>c.command==='import_addon').length)).toBe(1);await page.getByRole('button',{name:'Подробнее',exact:true}).click();await expect(page.locator('.addon-description')).toContainText('name: Sample');await page.screenshot({path:'ui-results/03-plugins.png',fullPage:true});

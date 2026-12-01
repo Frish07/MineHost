@@ -245,7 +245,15 @@ fn restore(root: &Path, server: &Server, path: &Path, world: Option<&str>) -> Re
     safety::reject_links(&properties)?;
     let text = std::fs::read_to_string(&properties).map_err(error)?;
     let port = server.port.to_string();
-    let text = crate::properties::patch(&text, &[("server-port", &port), ("online-mode", "true")])?;
+    let current_properties = profile.join("server.properties");
+    safety::reject_links(&current_properties)?;
+    let current = match std::fs::read_to_string(&current_properties) {
+        Ok(text) => crate::properties::values(&text)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+        Err(e) => return Err(error(e)),
+    };
+    let online_mode = current.get("online-mode").map(String::as_str).unwrap_or("true");
+    let text = crate::properties::patch(&text, &[("server-port", &port), ("online-mode", online_mode)])?;
     safety::properties(&text, server.port)?;
     safety::atomic_write(&properties, text.as_bytes())?;
     safety::atomic_write(
@@ -410,6 +418,12 @@ mod tests {
             b"old-world"
         );
         restore(&root.0, &server, &backup, None).unwrap();
+        let properties = profile.join("server.properties");
+        let text = std::fs::read_to_string(&properties).unwrap();
+        assert!(text.contains("online-mode=true"));
+        std::fs::write(&properties, crate::properties::patch(&text, &[("online-mode", "false")]).unwrap()).unwrap();
+        restore(&root.0, &server, &backup, None).unwrap();
+        assert!(std::fs::read_to_string(&properties).unwrap().contains("online-mode=false"));
         assert_eq!(
             std::fs::read_to_string(profile.join("eula.txt")).unwrap(),
             "eula=false\n"

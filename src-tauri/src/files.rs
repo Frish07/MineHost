@@ -193,7 +193,8 @@ fn save(
         return Err("Text editor limit is 1 MiB; NUL is not allowed".into());
     }
     if relative.eq_ignore_ascii_case("server.properties") {
-        safety::properties(content, port)?;
+        let old = if path.exists() {read(&path)?.content} else {String::new()};
+        crate::properties::validate_change(&old, content, port, false)?;
     }
     if path.exists() {
         let current = read(&path)?;
@@ -346,5 +347,15 @@ mod tests {
             "{\"changed\":true}"
         );
         assert!(save(&root, "server.properties", "online-mode=false", None, 25565).is_err());
+        let path = root.join("server.properties");
+        let online = "server-port=25565\nonline-mode=true\n";
+        let offline = "server-port=25565\nonline-mode=false\n";
+        std::fs::write(&path, online).unwrap();
+        let document = read(&path).unwrap();
+        assert!(save(&root, "server.properties", offline, Some(&document.revision), 25565).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), online);
+        std::fs::write(&path, offline).unwrap();
+        let document = read(&path).unwrap();
+        save(&root, "server.properties", &format!("{offline}motd=Changed\n"), Some(&document.revision), 25565).unwrap();
     }
 }

@@ -68,6 +68,7 @@ struct ServerView {
     #[serde(flatten)]
     server: Server,
     running: bool,
+    stopping: bool,
     busy: bool,
 }
 
@@ -172,8 +173,12 @@ async fn profile_task<T: Send + 'static>(
 }
 
 #[tauri::command]
-fn list_servers(state: State<'_, Shared>) -> Result<Vec<ServerView>> {
-    let inner = lock(&state)?;
+async fn list_servers(state: State<'_, Shared>) -> Result<Vec<ServerView>> {
+    let shared = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || server_views(&shared)).await.map_err(error)?
+}
+fn server_views(shared: &Shared) -> Result<Vec<ServerView>> {
+    let inner = lock(shared)?;
     let mut stmt = inner
         .db
         .prepare("SELECT data FROM servers ORDER BY rowid")
@@ -185,6 +190,7 @@ fn list_servers(state: State<'_, Shared>) -> Result<Vec<ServerView>> {
         let server: Server = serde_json::from_str(&row.map_err(error)?).map_err(error)?;
         Ok(ServerView {
             running: inner.running.contains_key(&server.id),
+            stopping: inner.running.get(&server.id).is_some_and(|r| r.intent != lifecycle::Intent::None),
             busy: inner.busy.contains(&server.id),
             server,
         })
@@ -459,22 +465,27 @@ async fn start_server(
     .map_err(error)?
 }
 #[tauri::command]
-fn send_command(state: State<'_, Shared>, id: String, command: String) -> Result<()> {
-    lifecycle::command(state.inner(), &id, &command)
+async fn send_command(state: State<'_, Shared>, id: String, command: String) -> Result<()> {
+    let shared = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || lifecycle::command(&shared, &id, &command)).await.map_err(error)?
 }
 #[tauri::command]
-fn stop_server(state: State<'_, Shared>, id: String) -> Result<()> {
-    lifecycle::command(state.inner(), &id, "stop")
+async fn stop_server(state: State<'_, Shared>, id: String) -> Result<()> {
+    let shared = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || lifecycle::command(&shared, &id, "stop")).await.map_err(error)?
 }
 #[tauri::command]
-fn server_logs(state: State<'_, Shared>, id: String) -> Result<Vec<String>> {
-    let inner = lock(&state)?;
+async fn server_logs(state: State<'_, Shared>, id: String) -> Result<Vec<String>> {
+    let shared = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+    let inner = lock(&shared)?;
     load(&inner, &id)?;
     Ok(inner
         .logs
         .get(&id)
         .map(|logs| logs.iter().cloned().collect())
         .unwrap_or_default())
+    }).await.map_err(error)?
 }
 
 #[tauri::command]
@@ -491,9 +502,10 @@ fn save_properties(state: State<'_, Shared>, id: String, content: String) -> Res
     let _operation = begin(&state, &id)?;
     let inner = lock(&state)?;
     let server = load(&inner, &id)?;
-    safety::properties(&content, server.port)?;
     let file = directory(&inner, &id)?.join("server.properties");
     safety::reject_links(&file)?;
+    let old = std::fs::read_to_string(&file).map_err(error)?;
+    properties::validate_change(&old, &content, server.port, false)?;
     safety::reject_links(&file.with_extension("properties.bak"))?;
     std::fs::copy(&file, file.with_extension("properties.bak")).map_err(error)?;
     safety::atomic_write(&file, content.as_bytes())

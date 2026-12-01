@@ -173,10 +173,10 @@ pub fn patch(content: &str, updates: &[(&str, &str)]) -> Result<String> {
 pub fn validate(content: &str, port: u16) -> Result<()> {
     let v = values(content)?;
     if v.get("server-port").and_then(|s| s.parse::<u16>().ok()) != Some(port)
-        || v.get("online-mode").map(String::as_str) != Some("true")
+        || !matches!(v.get("online-mode").map(String::as_str), Some("true" | "false"))
     {
         return Err(
-            "Keep the unique profile port and online-mode=true; change port in the settings form"
+            "Keep the unique profile port and set online-mode to true or false; change port in the settings form"
                 .into(),
         );
     }
@@ -200,6 +200,8 @@ pub fn validate(content: &str, port: u16) -> Result<()> {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
+    #[serde(default = "default_online_mode")]
+    pub online_mode: bool,
     pub port: u16,
     pub max_players: u32,
     pub difficulty: String,
@@ -213,6 +215,7 @@ pub struct Settings {
     pub allow_flight: bool,
     pub force_game_mode: bool,
 }
+fn default_online_mode() -> bool {true}
 impl Settings {
     fn read(content: &str, port: u16) -> Result<Self> {
         let v = values(content)?;
@@ -232,6 +235,7 @@ impl Settings {
             _ => Err(format!("Invalid boolean setting {k}")),
         };
         Ok(Self {
+            online_mode: boolean("online-mode", true)?,
             port,
             max_players: number("max-players", 20)?,
             difficulty: text("difficulty", "easy"),
@@ -262,7 +266,7 @@ impl Settings {
         }
         let data = [
             ("server-port", self.port.to_string()),
-            ("online-mode", "true".into()),
+            ("online-mode", self.online_mode.to_string()),
             ("max-players", self.max_players.to_string()),
             ("difficulty", self.difficulty.clone()),
             ("pvp", self.pvp.to_string()),
@@ -336,6 +340,27 @@ pub async fn properties_snapshot(state: State<'_, Shared>, id: String) -> Result
 mod tests {
     use super::*;
     #[test]
+    fn offline_mode_requires_consent_and_survives_other_edits() {
+        let online = "server-port=25565\nonline-mode=true\nunknown=keep\n";
+        let mut settings = Settings::read(online, 25565).unwrap();
+        assert!(settings.online_mode);
+        assert!(Settings::read("server-port=25565\n", 25565).unwrap().online_mode);
+        settings.online_mode = false;
+        let offline = settings.apply(online).unwrap();
+        assert!(validate_change(online, &offline, 25565, false).is_err());
+        validate_change(online, &offline, 25565, true).unwrap();
+        let mut settings = Settings::read(&offline, 25565).unwrap();
+        settings.motd = "New MOTD".into();
+        let edited = settings.apply(&offline).unwrap();
+        validate_change(&offline, &edited, 25565, false).unwrap();
+        assert_eq!(values(&edited).unwrap()["online-mode"], "false");
+        assert_eq!(values(&edited).unwrap()["unknown"], "keep");
+        validate_change(&edited, online, 25565, false).unwrap();
+        let encoded = "server-port=25565\nonli\\u006ee-mode=fal\\\n se\n";
+        assert!(validate_change(online, encoded, 25565, false).is_err());
+        validate_change(online, encoded, 25565, true).unwrap();
+    }
+    #[test]
     fn java_escapes_comments_and_continuations_roundtrip_without_key_bypasses() {
         let content="# keep\nserver-port=25565\nonline-mode=true\nmotd=Hello\\n\\u041c\\u0438\\u0440 \\ud83c\\udf0d\ncustom\\ key : one\\\n  two\n";
         let v = values(content).unwrap();
@@ -345,7 +370,7 @@ mod tests {
         assert!(new.starts_with("# keep\n"));
         assert_eq!(values(&new).unwrap()["motd"], "Другой\nмир 🌍");
         validate(&new, 25565).unwrap();
-        assert!(validate("server-port=25565\nonli\\u006ee-mode=false\n", 25565).is_err());
+        assert!(validate_change(content, "server-port=25565\nonli\\u006ee-mode=false\n", 25565, false).is_err());
         assert!(values("server-port=1\nserver\\u002dport=2\n").is_err());
         assert!(values("motd=\\uXXXX").is_err());
     }
@@ -372,12 +397,12 @@ mod tests {
         std::fs::write(dir.join("server.properties"), old).unwrap();
         let expected = revision(old);
         let collision = patch(old, &[("server-port", "25566")]).unwrap();
-        assert!(commit(&shared, &id, &expected, &collision, 25566, true).is_err());
+        assert!(commit(&shared, &id, &expected, &collision, 25566, true, false).is_err());
         assert_eq!(read(&dir).unwrap(), old);
         let next = patch(old, &[("server-port", "25567")]).unwrap();
-        assert!(commit(&shared, &id, "stale", &next, 25567, true).is_err());
-        assert!(commit(&shared, &id, &expected, &next, 25567, false).is_err());
-        commit(&shared, &id, &expected, &next, 25567, true).unwrap();
+        assert!(commit(&shared, &id, "stale", &next, 25567, true, false).is_err());
+        assert!(commit(&shared, &id, &expected, &next, 25567, false, false).is_err());
+        commit(&shared, &id, &expected, &next, 25567, true, false).unwrap();
         assert_eq!(
             crate::load(&crate::lock(&shared).unwrap(), &id)
                 .unwrap()
@@ -385,6 +410,12 @@ mod tests {
             25567
         );
         assert_eq!(values(&read(&dir).unwrap()).unwrap()["unknown"], "keep");
+        let current = read(&dir).unwrap();
+        let offline = patch(&current, &[("online-mode", "false")]).unwrap();
+        assert!(commit(&shared, &id, &revision(&current), &offline, 25567, false, false).is_err());
+        assert_eq!(read(&dir).unwrap(), current);
+        commit(&shared, &id, &revision(&current), &offline, 25567, false, true).unwrap();
+        assert_eq!(values(&read(&dir).unwrap()).unwrap()["online-mode"], "false");
     }
 }
 fn commit(
@@ -394,6 +425,7 @@ fn commit(
     new: &str,
     port: u16,
     port_consent: bool,
+    offline_consent: bool,
 ) -> Result<()> {
     let inner = crate::lock(shared)?;
     let mut server = crate::load(&inner, id)?;
@@ -404,7 +436,7 @@ fn commit(
             "Settings changed since loading. Reload before saving; edits were not written.".into(),
         );
     }
-    validate(new, port)?;
+    validate_change(&old, new, port, offline_consent)?;
     if port < 1024 {
         return Err("Port must be 1024–65535".into());
     }
@@ -443,13 +475,14 @@ pub async fn properties_save_form(
     revision: String,
     settings: Settings,
     port_consent: bool,
+    offline_consent: bool,
 ) -> Result<()> {
     let shared = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _operation = crate::begin(&shared, &id)?;
         let (_, dir) = crate::profile_path(&shared, &id)?;
         let new = settings.apply(&read(&dir)?)?;
-        commit(&shared, &id, &revision, &new, settings.port, port_consent)
+        commit(&shared, &id, &revision, &new, settings.port, port_consent, offline_consent)
     })
     .await
     .map_err(error)?
@@ -461,6 +494,7 @@ pub async fn properties_save_raw(
     revision: String,
     content: String,
     port_consent: bool,
+    offline_consent: bool,
 ) -> Result<()> {
     let shared = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -470,8 +504,18 @@ pub async fn properties_save_raw(
             .ok_or("Missing server-port")?
             .parse::<u16>()
             .map_err(|_| "Invalid port")?;
-        commit(&shared, &id, &revision, &content, port, port_consent)
+        commit(&shared, &id, &revision, &content, port, port_consent, offline_consent)
     })
     .await
     .map_err(error)?
+}
+pub fn validate_change(old: &str, new: &str, port: u16, offline_consent: bool) -> Result<()> {
+    validate(new, port)?;
+    if values(new)?.get("online-mode").is_some_and(|v| v == "false")
+        && !values(old)?.get("online-mode").is_some_and(|v| v == "false")
+        && !offline_consent
+    {
+        return Err("Confirm disabling Minecraft account authentication in Server settings. Without authentication, players can impersonate other names, including administrators. / Подтвердите отключение проверки аккаунтов в настройках сервера: возможна подмена имени игрока, включая администратора.".into());
+    }
+    Ok(())
 }

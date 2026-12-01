@@ -241,8 +241,9 @@ pub(crate) fn operation(shared: &Shared, id: &str) -> Result<crate::Operation> {
     })
 }
 #[tauri::command]
-pub fn network_settings(state: State<'_, Shared>, id: String) -> Result<Settings> {
-    settings(&state, &id)
+pub async fn network_settings(state: State<'_, Shared>, id: String) -> Result<Settings> {
+    let shared = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || settings(&shared, &id)).await.map_err(error)?
 }
 #[tauri::command]
 pub fn save_network_settings(

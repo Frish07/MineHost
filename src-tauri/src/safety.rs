@@ -116,7 +116,7 @@ mod tests {
         assert!(properties("server-port=25565\nonline-mode=true\n", 25565).is_ok());
         for value in [
             "server-port=25566\nonline-mode=true",
-            "server-port=25565\nonline-mode=false",
+            "server-port=25565\nonline-mode=invalid",
             "server-port=25565\nonline-mode=true\nlevel-name=../escape",
             "server-port=25565\nonline-mode=true\nserver-port=25566",
             "server-port=25565\nonline-mode=true\nenable-rcon=true",
