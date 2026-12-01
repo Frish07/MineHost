@@ -135,14 +135,14 @@ pub async fn player_records(state: State<'_, Shared>, id: String) -> Result<Vec<
     .await
 }
 #[tauri::command]
-pub fn player_action(
+pub async fn player_action(
     state: State<'_, Shared>,
     id: String,
     action: String,
     name: String,
     text: String,
 ) -> Result<()> {
-    crate::send_command(state, id, action_command(&action, &name, &text)?)
+    crate::send_command(state, id, action_command(&action, &name, &text)?).await
 }
 struct Query {
     shared: Shared,

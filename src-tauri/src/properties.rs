@@ -566,9 +566,9 @@ pub fn validate_change(old: &str, new: &str, port: u16, offline_consent: bool) -
     if values(new)?
         .get("online-mode")
         .is_some_and(|v| v == "false")
-        && !values(old)?
+        && values(old)?
             .get("online-mode")
-            .is_some_and(|v| v == "false")
+            .is_none_or(|v| v != "false")
         && !offline_consent
     {
         return Err("Confirm disabling Minecraft account authentication in Server settings. Without authentication, players can impersonate other names, including administrators. / Подтвердите отключение проверки аккаунтов в настройках сервера: возможна подмена имени игрока, включая администратора.".into());
