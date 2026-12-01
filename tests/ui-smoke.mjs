@@ -10,6 +10,7 @@ try{
  await page.addInitScript(()=>{
   const server=(id,name,software,port)=>({id,name,software,port,version:'1.21.11',ramMb:2048,eula:true,installed:true,javaMajor:21,running:false,busy:false});
   let servers=[server('paper','Paper QA','paper',25565),server('fabric','Fabric QA','fabric',25566),server('vanilla','Vanilla QA','vanilla',25567)];let running=false;let networkMode='lan';let endpointUnavailable=false;const worlds=[];const calls=[];window.__qa={calls,setNetwork:(mode,unavailable=false)=>{networkMode=mode;endpointUnavailable=unavailable;}};let callback=1;
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
   window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},transformCallback:()=>callback++,unregisterCallback:()=>{},invoke:async(command,args={})=>{
    calls.push({command,args});
    if(command==='list_servers')return structuredClone(servers);
