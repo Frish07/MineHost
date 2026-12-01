@@ -242,7 +242,10 @@ pub fn launch(
     } else {
         command.args(["-jar", server.software.launcher(), "nogui"]);
         // MineHost provides piped stdin rather than an interactive terminal.
-        if matches!(server.software, software::Software::Paper | software::Software::Purpur) {
+        if matches!(
+            server.software,
+            software::Software::Paper | software::Software::Purpur
+        ) {
             command.arg("--nojline");
         }
     }
@@ -447,7 +450,9 @@ pub fn command(shared: &Shared, id: &str, text: &str) -> Result<()> {
     }
     let running = inner.running.get_mut(id).ok_or("Server is not running")?;
     if stop {
-        if running.intent == Intent::Stop {return Ok(());}
+        if running.intent == Intent::Stop {
+            return Ok(());
+        }
         running.intent = Intent::Stop;
     }
     let input = running.input.clone();
@@ -457,7 +462,11 @@ pub fn command(shared: &Shared, id: &str, text: &str) -> Result<()> {
     let result = writeln!(input, "{text}").and_then(|()| input.flush());
     drop(input);
     if let Err(e) = result {
-        if let Some(running) = lock(shared)?.running.get_mut(id).filter(|r| stop && r.pid == pid && r.intent == Intent::Stop) {
+        if let Some(running) = lock(shared)?
+            .running
+            .get_mut(id)
+            .filter(|r| stop && r.pid == pid && r.intent == Intent::Stop)
+        {
             running.intent = Intent::None;
         }
         return Err(error(e));
@@ -467,7 +476,9 @@ pub fn command(shared: &Shared, id: &str, text: &str) -> Result<()> {
 #[tauri::command]
 pub async fn restart_server(state: State<'_, Shared>, id: String) -> Result<()> {
     let shared = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || restart(&shared, &id)).await.map_err(error)?
+    tauri::async_runtime::spawn_blocking(move || restart(&shared, &id))
+        .await
+        .map_err(error)?
 }
 fn restart(shared: &Shared, id: &str) -> Result<()> {
     let mut inner = lock(shared)?;
@@ -580,38 +591,64 @@ mod tests {
             let mut inner = lock(&shared).unwrap();
             inner.db.execute_batch(SCHEMA).unwrap();
             inner.db.execute_batch(crate::history::SCHEMA).unwrap();
-            let id: String = inner.db.query_row("SELECT id FROM servers", [], |r| r.get(0)).unwrap();
-            inner.running.insert(id.clone(), Running {
-                input: input.clone(), ram:512, player_query:None, players:None,
-                connected:Default::default(), session:session.clone(), process:None,
-                pid:child.id(), started:Instant::now(), intent:Intent::None,
-                custom_path:String::new(), tick_query:None, last_tick_query:None,
-            });
+            let id: String = inner
+                .db
+                .query_row("SELECT id FROM servers", [], |r| r.get(0))
+                .unwrap();
+            inner.running.insert(
+                id.clone(),
+                Running {
+                    input: input.clone(),
+                    ram: 512,
+                    player_query: None,
+                    players: None,
+                    connected: Default::default(),
+                    session: session.clone(),
+                    process: None,
+                    pid: child.id(),
+                    started: Instant::now(),
+                    intent: Intent::None,
+                    custom_path: String::new(),
+                    tick_query: None,
+                    last_tick_query: None,
+                },
+            );
             id
         };
         // Simulate a busy stdin pipe. Queries and stdout readers must still acquire Shared.
         let held = input.lock().unwrap();
-        let worker_state = shared.clone();let worker_id = id.clone();
+        let worker_state = shared.clone();
+        let worker_id = id.clone();
         let worker = std::thread::spawn(move || command(&worker_state, &worker_id, "stop"));
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut responsive = false;
         while Instant::now() < deadline {
             match shared.try_lock() {
-                Ok(inner) if inner.running[&id].intent == Intent::Stop => {responsive = true;break;}
+                Ok(inner) if inner.running[&id].intent == Intent::Stop => {
+                    responsive = true;
+                    break;
+                }
                 _ => {}
             }
             std::thread::sleep(Duration::from_millis(5));
         }
         drop(held);
         worker.join().unwrap().unwrap();
-        assert!(responsive, "blocked stdin must not block profile state queries");
+        assert!(
+            responsive,
+            "blocked stdin must not block profile state queries"
+        );
         command(&shared, &id, "stop").unwrap(); // Repeated clicks are idempotent.
         let views = crate::server_views(&shared).unwrap();
         assert!(views[0].running && views[0].stopping);
         assert!(crate::begin(&shared, &id).is_err());
         let status = child.wait().unwrap();
         assert!(status.success());
-        assert!(after_exit(&shared, &id, &session, status.code(), false, Duration::ZERO).unwrap().is_none());
+        assert!(
+            after_exit(&shared, &id, &session, status.code(), false, Duration::ZERO)
+                .unwrap()
+                .is_none()
+        );
         let views = crate::server_views(&shared).unwrap();
         assert!(!views[0].running && !views[0].stopping);
         assert!(crate::begin(&shared, &id).is_ok());

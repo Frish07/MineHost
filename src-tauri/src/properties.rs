@@ -173,7 +173,10 @@ pub fn patch(content: &str, updates: &[(&str, &str)]) -> Result<String> {
 pub fn validate(content: &str, port: u16) -> Result<()> {
     let v = values(content)?;
     if v.get("server-port").and_then(|s| s.parse::<u16>().ok()) != Some(port)
-        || !matches!(v.get("online-mode").map(String::as_str), Some("true" | "false"))
+        || !matches!(
+            v.get("online-mode").map(String::as_str),
+            Some("true" | "false")
+        )
     {
         return Err(
             "Keep the unique profile port and set online-mode to true or false; change port in the settings form"
@@ -215,7 +218,9 @@ pub struct Settings {
     pub allow_flight: bool,
     pub force_game_mode: bool,
 }
-fn default_online_mode() -> bool {true}
+fn default_online_mode() -> bool {
+    true
+}
 impl Settings {
     fn read(content: &str, port: u16) -> Result<Self> {
         let v = values(content)?;
@@ -344,7 +349,11 @@ mod tests {
         let online = "server-port=25565\nonline-mode=true\nunknown=keep\n";
         let mut settings = Settings::read(online, 25565).unwrap();
         assert!(settings.online_mode);
-        assert!(Settings::read("server-port=25565\n", 25565).unwrap().online_mode);
+        assert!(
+            Settings::read("server-port=25565\n", 25565)
+                .unwrap()
+                .online_mode
+        );
         settings.online_mode = false;
         let offline = settings.apply(online).unwrap();
         assert!(validate_change(online, &offline, 25565, false).is_err());
@@ -370,7 +379,13 @@ mod tests {
         assert!(new.starts_with("# keep\n"));
         assert_eq!(values(&new).unwrap()["motd"], "Другой\nмир 🌍");
         validate(&new, 25565).unwrap();
-        assert!(validate_change(content, "server-port=25565\nonli\\u006ee-mode=false\n", 25565, false).is_err());
+        assert!(validate_change(
+            content,
+            "server-port=25565\nonli\\u006ee-mode=false\n",
+            25565,
+            false
+        )
+        .is_err());
         assert!(values("server-port=1\nserver\\u002dport=2\n").is_err());
         assert!(values("motd=\\uXXXX").is_err());
     }
@@ -412,10 +427,31 @@ mod tests {
         assert_eq!(values(&read(&dir).unwrap()).unwrap()["unknown"], "keep");
         let current = read(&dir).unwrap();
         let offline = patch(&current, &[("online-mode", "false")]).unwrap();
-        assert!(commit(&shared, &id, &revision(&current), &offline, 25567, false, false).is_err());
+        assert!(commit(
+            &shared,
+            &id,
+            &revision(&current),
+            &offline,
+            25567,
+            false,
+            false
+        )
+        .is_err());
         assert_eq!(read(&dir).unwrap(), current);
-        commit(&shared, &id, &revision(&current), &offline, 25567, false, true).unwrap();
-        assert_eq!(values(&read(&dir).unwrap()).unwrap()["online-mode"], "false");
+        commit(
+            &shared,
+            &id,
+            &revision(&current),
+            &offline,
+            25567,
+            false,
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            values(&read(&dir).unwrap()).unwrap()["online-mode"],
+            "false"
+        );
     }
 }
 fn commit(
@@ -482,7 +518,15 @@ pub async fn properties_save_form(
         let _operation = crate::begin(&shared, &id)?;
         let (_, dir) = crate::profile_path(&shared, &id)?;
         let new = settings.apply(&read(&dir)?)?;
-        commit(&shared, &id, &revision, &new, settings.port, port_consent, offline_consent)
+        commit(
+            &shared,
+            &id,
+            &revision,
+            &new,
+            settings.port,
+            port_consent,
+            offline_consent,
+        )
     })
     .await
     .map_err(error)?
@@ -504,15 +548,27 @@ pub async fn properties_save_raw(
             .ok_or("Missing server-port")?
             .parse::<u16>()
             .map_err(|_| "Invalid port")?;
-        commit(&shared, &id, &revision, &content, port, port_consent, offline_consent)
+        commit(
+            &shared,
+            &id,
+            &revision,
+            &content,
+            port,
+            port_consent,
+            offline_consent,
+        )
     })
     .await
     .map_err(error)?
 }
 pub fn validate_change(old: &str, new: &str, port: u16, offline_consent: bool) -> Result<()> {
     validate(new, port)?;
-    if values(new)?.get("online-mode").is_some_and(|v| v == "false")
-        && !values(old)?.get("online-mode").is_some_and(|v| v == "false")
+    if values(new)?
+        .get("online-mode")
+        .is_some_and(|v| v == "false")
+        && !values(old)?
+            .get("online-mode")
+            .is_some_and(|v| v == "false")
         && !offline_consent
     {
         return Err("Confirm disabling Minecraft account authentication in Server settings. Without authentication, players can impersonate other names, including administrators. / Подтвердите отключение проверки аккаунтов в настройках сервера: возможна подмена имени игрока, включая администратора.".into());

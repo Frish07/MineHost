@@ -175,7 +175,9 @@ async fn profile_task<T: Send + 'static>(
 #[tauri::command]
 async fn list_servers(state: State<'_, Shared>) -> Result<Vec<ServerView>> {
     let shared = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || server_views(&shared)).await.map_err(error)?
+    tauri::async_runtime::spawn_blocking(move || server_views(&shared))
+        .await
+        .map_err(error)?
 }
 fn server_views(shared: &Shared) -> Result<Vec<ServerView>> {
     let inner = lock(shared)?;
@@ -190,7 +192,10 @@ fn server_views(shared: &Shared) -> Result<Vec<ServerView>> {
         let server: Server = serde_json::from_str(&row.map_err(error)?).map_err(error)?;
         Ok(ServerView {
             running: inner.running.contains_key(&server.id),
-            stopping: inner.running.get(&server.id).is_some_and(|r| r.intent != lifecycle::Intent::None),
+            stopping: inner
+                .running
+                .get(&server.id)
+                .is_some_and(|r| r.intent != lifecycle::Intent::None),
             busy: inner.busy.contains(&server.id),
             server,
         })
@@ -467,25 +472,31 @@ async fn start_server(
 #[tauri::command]
 async fn send_command(state: State<'_, Shared>, id: String, command: String) -> Result<()> {
     let shared = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || lifecycle::command(&shared, &id, &command)).await.map_err(error)?
+    tauri::async_runtime::spawn_blocking(move || lifecycle::command(&shared, &id, &command))
+        .await
+        .map_err(error)?
 }
 #[tauri::command]
 async fn stop_server(state: State<'_, Shared>, id: String) -> Result<()> {
     let shared = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || lifecycle::command(&shared, &id, "stop")).await.map_err(error)?
+    tauri::async_runtime::spawn_blocking(move || lifecycle::command(&shared, &id, "stop"))
+        .await
+        .map_err(error)?
 }
 #[tauri::command]
 async fn server_logs(state: State<'_, Shared>, id: String) -> Result<Vec<String>> {
     let shared = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-    let inner = lock(&shared)?;
-    load(&inner, &id)?;
-    Ok(inner
-        .logs
-        .get(&id)
-        .map(|logs| logs.iter().cloned().collect())
-        .unwrap_or_default())
-    }).await.map_err(error)?
+        let inner = lock(&shared)?;
+        load(&inner, &id)?;
+        Ok(inner
+            .logs
+            .get(&id)
+            .map(|logs| logs.iter().cloned().collect())
+            .unwrap_or_default())
+    })
+    .await
+    .map_err(error)?
 }
 
 #[tauri::command]
