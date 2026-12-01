@@ -7,5 +7,5 @@ export function addonKind(software:string):'mods'|'plugins'|null{
 }
 export function serverPages(software:string):Page[]{
  const kind=addonKind(software);
- return ['server','console','monitoring','software',...(kind?[kind]:[]),...(kind==='mods'?['modpacks' as const]:[]),'worlds','players','files','properties','backups','network','playit','delete'];
+ return ['server','console','monitoring','properties','software',...(kind?[kind]:[]),...(kind==='mods'?['modpacks' as const]:[]),'worlds','players','files','backups','network','playit','delete'];
 }
